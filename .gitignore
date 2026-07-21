@@ -1,0 +1,24 @@
+# Entorno Virtual
+.venv/
+venv/
+ENV/
+
+# PyInstaller Build & Dist
+build/
+dist/
+*.spec.bak
+
+# Python Cache & Logs
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+.pytest_cache/
+logs/
+scratch/
+
+# IDE & OS Files
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
