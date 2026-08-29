@@ -1,3 +1,9 @@
+# Dependencias de Python de MXP Denoiser.
+#
+# ffmpeg y ffprobe no aparecen aqui porque son binarios, no paquetes: los pone
+# el instalador o la propia app la primera vez que arranca (mxp_common/binaries.py).
+# El modelo de DeepFilterNet se descarga solo al procesar el primer archivo.
+
 torch>=2.0.0
 torchaudio>=2.0.0
 deepfilternet>=0.5.6
@@ -7,4 +13,7 @@ Pillow>=10.0.0
 pygame>=2.5.0
 soundfile>=0.12.0
 numpy>=1.24.0
+requests>=2.31.0
+
+# Solo para compilar
 pyinstaller>=6.0.0

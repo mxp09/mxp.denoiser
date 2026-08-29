@@ -46,6 +46,12 @@ logging.basicConfig(
 logger = logging.getLogger("MXPDenoiser.Main")
 
 def main():
+    # El instalador nos invoca con --setup-deps para dejar FFmpeg listo. En ese
+    # modo no se abre ninguna ventana: se instala, se verifica ejecutando el
+    # binario y se devuelve un codigo de salida que el instalador comprueba.
+    from mxp_common.bootstrap import maybe_run_from_argv
+    maybe_run_from_argv(need_engine=False)
+
     logger.info("Starting MXP Denoiser Application...")
     try:
         from gui.main_window import MXPDenoiserApp
