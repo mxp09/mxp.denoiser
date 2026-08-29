@@ -12,7 +12,12 @@ __version__ = "1.1.0"
 # Identidad de la app
 APP_ID = "MXPDenoiser"            # nombre de la carpeta en %APPDATA%
 APP_NAME = "MXP Denoiser"         # nombre visible
-GITHUB_REPO = "mxp09/mxp.denoiser"   # repo donde se publican los releases
+GITHUB_REPO = "mxp09/mxp.denoiser" # repo donde se publican los releases
+
+# Solo se consideran releases que traigan un archivo que empiece por esto. Aqui
+# el repo es propio del Denoiser, pero se filtra igualmente: asi mover esta app
+# al repo compartido mxp-suite es cambiar una linea y nada mas.
+ASSET_PREFIX = "MXP_Denoiser_Setup"
 
 # Metadatos para el recurso de versión de Windows
 COMPANY_NAME = "MXP Productions"
