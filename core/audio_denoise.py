@@ -58,7 +58,21 @@ class AudioDenoiser:
         logger.info(f"Loading audio file: {input_wav_path}")
         # load_audio resamples to 48kHz mono/stereo expected by model
         sr = self.df_state.sr()
-        audio, meta = load_audio(input_wav_path, sr=sr)
+        try:
+            audio, meta = load_audio(input_wav_path, sr=sr)
+        except Exception as exc:
+            # Esta era la única etapa del pipeline sin captura de excepciones,
+            # así que el error crudo de libsndfile ("Error opening '...':
+            # Format not recognised.") aterrizaba en inglés y sin contexto en
+            # la tarjeta roja de la interfaz. El pipeline ya convierte la
+            # entrada antes de llegar aquí, así que si esto falla es que el
+            # archivo está realmente dañado.
+            raise RuntimeError(
+                f"No se pudo leer el audio de '{Path(input_wav_path).name}'. "
+                f"El archivo parece estar dañado o incompleto. Prueba a "
+                f"volver a descargarlo o a exportarlo de nuevo. "
+                f"(detalle técnico: {exc})"
+            )
 
         if progress_callback:
             progress_callback(0.3, "Aplicando reducción de ruido IA (DeepFilterNet)...")

@@ -11,6 +11,7 @@ from core.audio_pipeline import ProcessingPipeline
 from core.audio_loudness import LOUDNESS_PRESETS
 from gui.player_widget import ABPlayerWidget
 from gui.queue_widget import QueueItemCard
+from mxp_common.version import __version__
 
 logger = logging.getLogger("MXPDenoiser.MainWindow")
 
@@ -64,6 +65,7 @@ class MXPDenoiserApp(TkDNDWrapper):
         # State
         self.queue_cards: List[QueueItemCard] = []
         self.is_processing = False
+        self._ffmpeg_ready = True
 
         # --- LAYOUT BUILD ---
         self._build_header()
@@ -72,6 +74,84 @@ class MXPDenoiserApp(TkDNDWrapper):
         # Enable Drag & Drop
         self.drop_target_register(DND_FILES)
         self.dnd_bind("<<Drop>>", self.on_files_dropped)
+
+        # --- SERVICIOS DE ARRANQUE ---
+        self._ensure_ffmpeg()
+        self._check_for_updates()
+
+    def _ensure_ffmpeg(self):
+        """
+        Comprueba que FFmpeg esté disponible y lo descarga si falta.
+
+        Esta app nunca ha traído FFmpeg ni lo ha buscado: todas las llamadas
+        usaban la cadena "ffmpeg" a secas confiando en el PATH del sistema. En
+        el equipo de desarrollo funcionaba de casualidad, porque winget lo había
+        instalado para otra cosa. En una máquina limpia, todo el procesamiento
+        de vídeo y toda la nivelación de volumen morían con un
+        FileNotFoundError sin ningún handler que lo explicara.
+        """
+        from mxp_common.binaries import FFmpegManager
+
+        manager = FFmpegManager()
+        if manager.is_ready():
+            self.pipeline.ffmpeg_bin = manager.ffmpeg
+            self.pipeline.ffprobe_bin = manager.ffprobe
+            self.pipeline.normalizer.ffmpeg_bin = manager.ffmpeg
+            return
+
+        self._ffmpeg_ready = False
+        self.process_hint_lbl.configure(
+            text="⏳ Descargando FFmpeg (necesario para leer audio y vídeo)...",
+            text_color="#FF9F0A",
+        )
+
+        def report(message, percent):
+            self.after(0, lambda: self.process_hint_lbl.configure(text=f"⏳ {message}"))
+
+        def work():
+            ok = FFmpegManager(report).ensure()
+            self.after(0, self._on_ffmpeg_ready, ok)
+
+        threading.Thread(target=work, daemon=True).start()
+
+    def _on_ffmpeg_ready(self, ok: bool):
+        """Vuelta al hilo de Tk tras instalar FFmpeg."""
+        from mxp_common.binaries import FFmpegManager
+
+        self._ffmpeg_ready = ok
+        if ok:
+            manager = FFmpegManager()
+            self.pipeline.ffmpeg_bin = manager.ffmpeg
+            self.pipeline.ffprobe_bin = manager.ffprobe
+            self.pipeline.normalizer.ffmpeg_bin = manager.ffmpeg
+            self.process_hint_lbl.configure(text="✅ Todo listo.", text_color="#30D158")
+        else:
+            self.process_hint_lbl.configure(
+                text="❌ No se pudo instalar FFmpeg. Revisa tu conexión a internet "
+                     "y vuelve a abrir la aplicación.",
+                text_color="#FF453A",
+            )
+
+    def _check_for_updates(self):
+        """Avisa si hay versión nueva. En segundo plano y sin molestar si no hay."""
+        try:
+            from mxp_common.update_dialog import attach_update_check
+            attach_update_check(
+                self,
+                palette={
+                    "bg": self.bg_card,
+                    "surface": "#24123A",
+                    "border": "#3A2A50",
+                    "text": "#FFFFFF",
+                    "text_muted": "#A0A0A8",
+                    "accent": self.mxp_primary,
+                    "accent_hover": self.mxp_primary,
+                    "accent_text": "#000000",
+                    "error": "#FF453A",
+                },
+            )
+        except Exception:
+            pass  # el updater nunca puede impedir que la app arranque
 
     def _build_header(self):
         header_frame = ctk.CTkFrame(self, fg_color=self.bg_card, corner_radius=0, height=70)
@@ -99,7 +179,7 @@ class MXPDenoiserApp(TkDNDWrapper):
 
         badge = ctk.CTkLabel(
             title_box,
-            text=" v1.0 PORTABLE ",
+            text=f" v{__version__} ",
             font=ctk.CTkFont(family="Inter", size=10, weight="bold"),
             fg_color="#24123A",
             text_color=self.mxp_primary,
@@ -158,7 +238,7 @@ class MXPDenoiserApp(TkDNDWrapper):
 
         dz_sub = ctk.CTkLabel(
             self.drop_zone,
-            text="Funciona con WAV, MP3, FLAC, M4A, MP4, MKV, MOV",
+            text="Audio y video: WAV, MP3, M4A, OPUS, notas de voz de WhatsApp, MP4, MKV, MOV...",
             font=ctk.CTkFont(family="Inter", size=11),
             text_color="#6E6E73"
         )
@@ -441,9 +521,9 @@ class MXPDenoiserApp(TkDNDWrapper):
         files = filedialog.askopenfilenames(
             title="Seleccionar archivos de audio o video",
             filetypes=[
-                ("Archivos multimedia", "*.wav *.mp3 *.flac *.m4a *.aac *.ogg *.wma *.mp4 *.mkv *.mov *.avi *.webm"),
-                ("Archivos de audio", "*.wav *.mp3 *.flac *.m4a *.aac *.ogg *.wma"),
-                ("Archivos de video", "*.mp4 *.mkv *.mov *.avi *.webm"),
+                ("Archivos multimedia", "*.wav *.mp3 *.flac *.m4a *.aac *.ogg *.oga *.opus *.wma *.aiff *.aif *.amr *.3gp *.3gpp *.mka *.mp4 *.mkv *.mov *.avi *.webm *.flv *.wmv *.m4v"),
+                ("Archivos de audio", "*.wav *.mp3 *.flac *.m4a *.aac *.ogg *.oga *.opus *.wma *.aiff *.aif *.amr *.3gp *.3gpp *.mka"),
+                ("Archivos de video", "*.mp4 *.mkv *.mov *.avi *.webm *.flv *.wmv *.m4v"),
                 ("Todos los archivos", "*.*")
             ]
         )
@@ -484,7 +564,17 @@ class MXPDenoiserApp(TkDNDWrapper):
         if self.is_processing:
             return
         if not self.queue_cards:
-            self.process_hint_lbl.configure(text="⚠️ Primero arrastra o selecciona al menos un archivo.")
+            self.process_hint_lbl.configure(
+                text="⚠️ Primero arrastra o selecciona al menos un archivo.",
+                text_color="#FF9F0A")
+            return
+        if not self._ffmpeg_ready:
+            # Mejor decirlo antes de empezar que dejar fallar cada archivo de
+            # la cola uno por uno con el mismo error.
+            self.process_hint_lbl.configure(
+                text="⚠️ Falta FFmpeg y aún se está instalando. Espera unos "
+                     "segundos y vuelve a intentarlo.",
+                text_color="#FF9F0A")
             return
         self.process_hint_lbl.configure(text="")
 

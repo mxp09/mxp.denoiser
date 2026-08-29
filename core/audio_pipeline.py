@@ -11,6 +11,7 @@ from typing import Callable, Optional
 
 from core.audio_denoise import AudioDenoiser
 from core.audio_loudness import LoudnessNormalizer, LOUDNESS_PRESETS
+from mxp_common.binaries import resolve_tool
 
 logger = logging.getLogger("MXPDenoiser.AudioPipeline")
 
@@ -22,7 +23,9 @@ class ProcessResult:
     preview_processed_wav: str
 
 VIDEO_EXTENSIONS = {".mp4", ".mkv", ".mov", ".avi", ".webm", ".flv", ".wmv", ".m4v"}
-AUDIO_EXTENSIONS = {".wav", ".mp3", ".flac", ".m4a", ".aac", ".ogg", ".wma", ".aiff"}
+AUDIO_EXTENSIONS = {".wav", ".mp3", ".flac", ".m4a", ".aac", ".ogg", ".oga",
+                    ".opus", ".wma", ".aiff", ".aif", ".amr", ".3gp", ".3gpp",
+                    ".mka", ".ac3", ".caf"}
 
 class ProcessingPipeline:
     """
@@ -33,14 +36,113 @@ class ProcessingPipeline:
     4. Video remux / Audio export
     """
 
-    def __init__(self, ffmpeg_bin: str = "ffmpeg"):
-        self.ffmpeg_bin = ffmpeg_bin
+    def __init__(self, ffmpeg_bin: Optional[str] = None):
+        # Antes esto era literalmente la cadena "ffmpeg" y se confiaba en el
+        # PATH del sistema. En una máquina limpia eso significa que todo el
+        # procesamiento de vídeo y toda la nivelación de volumen revientan con
+        # un FileNotFoundError sin ningún handler. Ahora se resuelve mirando
+        # junto al ejecutable, en AppData y en el PATH, verificando además que
+        # el binario responda.
+        self.ffmpeg_bin = ffmpeg_bin or resolve_tool("ffmpeg") or "ffmpeg"
+        self.ffprobe_bin = resolve_tool("ffprobe") or "ffprobe"
         self.denoiser = AudioDenoiser()
-        self.normalizer = LoudnessNormalizer(ffmpeg_bin=ffmpeg_bin)
+        self.normalizer = LoudnessNormalizer(ffmpeg_bin=self.ffmpeg_bin)
 
     def is_video(self, file_path: str) -> bool:
         ext = Path(file_path).suffix.lower()
         return ext in VIDEO_EXTENSIONS
+
+    def _is_readable_audio(self, file_path: str) -> bool:
+        """
+        ¿Puede el motor de IA leer este archivo directamente?
+
+        Se comprueba abriéndolo de verdad con soundfile, que es exactamente la
+        librería que usa DeepFilterNet por debajo. Mirar la extensión no sirve:
+        un audio de WhatsApp llamado «.wav» suele llevar dentro AAC, M4A o AMR,
+        formatos que libsndfile no sabe decodificar. Ese desajuste entre lo que
+        dice el nombre y lo que hay dentro es justo el que producía el
+        «Format not recognised.» en pantalla.
+        """
+        try:
+            import soundfile as sf
+            info = sf.info(file_path)
+            return info.frames > 0
+        except Exception as exc:
+            logger.info(f"'{Path(file_path).name}' no es legible directamente ({exc}); "
+                        f"se convertirá con FFmpeg.")
+            return False
+
+    def transcode_to_wav(self, input_path: str, output_wav_path: str) -> str:
+        """
+        Convierte cualquier audio a WAV PCM 16 bits a 48 kHz.
+
+        Es la misma normalización que ya se hacía para los vídeos; el error
+        estaba en que a las entradas de audio no se les aplicaba nunca.
+        """
+        logger.info(f"Transcoding audio to PCM WAV: {input_path}")
+        cmd = [
+            self.ffmpeg_bin, "-y",
+            "-i", input_path,
+            "-vn",
+            "-acodec", "pcm_s16le",
+            "-ar", "48000",
+            output_wav_path,
+        ]
+        try:
+            res = subprocess.run(
+                cmd,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+                creationflags=subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0,
+            )
+        except FileNotFoundError:
+            raise RuntimeError(
+                "No se encuentra FFmpeg, que hace falta para leer este archivo. "
+                "Cierra la aplicación y vuelve a abrirla para que lo instale, "
+                "o reinstálala si el problema continúa."
+            )
+
+        if res.returncode != 0 or not os.path.exists(output_wav_path):
+            raise RuntimeError(
+                f"No se pudo leer el audio de '{Path(input_path).name}'. "
+                f"El archivo puede estar dañado o incompleto (por ejemplo, si la "
+                f"descarga se cortó a medias). Prueba a volver a descargarlo o a "
+                f"exportarlo de nuevo."
+            )
+        return output_wav_path
+
+    def prepare_source_audio(self, input_path: str, tmp_dir: Path,
+                             progress_callback: Optional[Callable] = None) -> str:
+        """
+        Deja el archivo de entrada en un formato que el modelo pueda leer.
+
+        Tres caminos:
+          · Vídeo            -> se extrae la pista de audio (como antes).
+          · Audio legible    -> se usa tal cual, sin perder tiempo ni calidad.
+          · Audio no legible -> se convierte con FFmpeg.
+
+        La versión anterior decidía solo por la extensión: cualquier cosa que no
+        estuviera en VIDEO_EXTENSIONS iba cruda al modelo de IA. Por eso un
+        «.wav» de WhatsApp, que por dentro es AAC, moría con un mensaje en
+        inglés de libsndfile — teniendo FFmpeg ya invocado en otros cuatro
+        puntos de este mismo archivo, sin llegar nunca a usarse aquí.
+        """
+        if self.is_video(input_path):
+            if progress_callback:
+                progress_callback(0.05, "Extrayendo audio del video...")
+            extracted = str(tmp_dir / "extracted.wav")
+            return self.extract_audio_from_video(input_path, extracted)
+
+        if self._is_readable_audio(input_path):
+            return input_path
+
+        if progress_callback:
+            progress_callback(0.05, "Convirtiendo el audio a un formato compatible...")
+        converted = str(tmp_dir / "converted.wav")
+        return self.transcode_to_wav(input_path, converted)
 
     def extract_audio_from_video(self, video_path: str, output_wav_path: str) -> str:
         """
@@ -203,20 +305,17 @@ class ProcessingPipeline:
         out_dir = Path(output_dir) if output_dir else input_p.parent
         out_dir.mkdir(parents=True, exist_ok=True)
 
-        is_vid = self.is_video(str(input_p))
-
         with tempfile.TemporaryDirectory(prefix="mxp_denoise_") as tmp_dir:
             tmp_dir_p = Path(tmp_dir)
 
             # Step 1: Prepare audio input
-            if is_vid:
-                if progress_callback:
-                    progress_callback(0.05, "Extrayendo audio del video...")
-                extracted_wav = str(tmp_dir_p / "extracted.wav")
-                self.extract_audio_from_video(str(input_p), extracted_wav)
-                source_wav = extracted_wav
-            else:
-                source_wav = str(input_p)
+            # is_vid decide el formato de SALIDA (remux al contenedor original
+            # o exportar WAV). La ENTRADA ya no se enruta por extension: de eso
+            # se encarga prepare_source_audio mirando el contenido real.
+            is_vid = self.is_video(str(input_p))
+            source_wav = self.prepare_source_audio(
+                str(input_p), tmp_dir_p, progress_callback
+            )
 
             # Step 2: Denoise with DeepFilterNet
             if progress_callback:
@@ -284,9 +383,12 @@ class ProcessingPipeline:
             preview_processed_wav = str(preview_dir / "processed.wav")
 
             if is_vid:
-                shutil.copyfile(extracted_wav, preview_original_wav)
+                shutil.copyfile(source_wav, preview_original_wav)
             else:
-                self._make_preview_wav(str(input_p), preview_original_wav)
+                # Se parte de source_wav, no del archivo original: si hubo que
+                # convertirlo, el original sigue siendo ilegible para el
+                # reproductor y la vista previa saldria vacia.
+                self._make_preview_wav(source_wav, preview_original_wav)
             shutil.copyfile(final_wav, preview_processed_wav)
 
             if progress_callback:

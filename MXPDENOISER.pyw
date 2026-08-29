@@ -3,6 +3,13 @@ import sys
 import logging
 from pathlib import Path
 
+# La raiz del proyecto va en sys.path antes que nada, para que `mxp_common`
+# (el modulo compartido de la suite) sea importable igual ejecutando el .pyw
+# que desde el ejecutable congelado.
+_ROOT = os.path.dirname(os.path.abspath(__file__))
+if _ROOT not in sys.path:
+    sys.path.insert(0, _ROOT)
+
 # When packaged as a windowed app (PyInstaller console=False) or launched via
 # pythonw.exe, sys.stdout/sys.stderr are None (no console attached). Several
 # dependencies (e.g. DeepFilterNet's loguru-based logger) write to them
