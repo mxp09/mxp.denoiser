@@ -74,6 +74,9 @@ if ($LASTEXITCODE -ne 0) {
 Write-Step "Compilando el instalador con Inno Setup"
 $Iscc = "$env:ProgramFiles(x86)\Inno Setup 6\ISCC.exe"
 if (-not (Test-Path $Iscc)) { $Iscc = "$env:ProgramFiles\Inno Setup 6\ISCC.exe" }
+# winget instala Inno Setup por usuario en algunas maquinas (visto en la
+# maquina de build), no bajo Program Files.
+if (-not (Test-Path $Iscc)) { $Iscc = "$env:LocalAppData\Programs\Inno Setup 6\ISCC.exe" }
 if (-not (Test-Path $Iscc)) {
     throw "No se encuentra Inno Setup. Instalalo con: winget install JRSoftware.InnoSetup"
 }

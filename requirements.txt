@@ -3,9 +3,16 @@
 # ffmpeg y ffprobe no aparecen aqui porque son binarios, no paquetes: los pone
 # el instalador o la propia app la primera vez que arranca (mxp_common/binaries.py).
 # El modelo de DeepFilterNet se descarga solo al procesar el primer archivo.
-
-torch>=2.0.0
-torchaudio>=2.0.0
+#
+# torch/torchaudio quedan fijados en 2.0.1/2.0.2 a proposito, no solo con
+# ">=": deepfilternet 0.5.6 (ago-2023) importa torchaudio.backend, que las
+# versiones de torchaudio posteriores a la 2.0.x ya eliminaron
+# (ModuleNotFoundError: No module named 'torchaudio.backend'). Con solo
+# ">=2.0.0" pip resuelve a la ultima torchaudio disponible y la app no
+# arranca. No subir de version aqui sin antes migrar deepfilternet a una
+# release mas nueva que ya no use esa API.
+torch==2.0.1
+torchaudio==2.0.2
 deepfilternet>=0.5.6
 customtkinter>=5.2.0
 tkinterdnd2>=0.3.0

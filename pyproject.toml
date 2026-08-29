@@ -1,0 +1,9 @@
+[project]
+name = "mxp-denoiser"
+version = "1.1.0"
+description = "MXP Denoiser"
+# Migrado de Python 3.10 a 3.11. 3.12 queda descartado por ahora: DeepFilterLib
+# 0.5.6 (motor nativo de deepfilternet, ver requirements.txt) todavia no
+# publica wheel cp312 para Windows. No subir a 3.12 hasta que exista esa
+# wheel oficial (evitar el fork no oficial deepfilternet-py312).
+requires-python = ">=3.11,<3.12"
