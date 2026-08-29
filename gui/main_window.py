@@ -66,6 +66,7 @@ class MXPDenoiserApp(TkDNDWrapper):
         self.queue_cards: List[QueueItemCard] = []
         self.is_processing = False
         self._ffmpeg_ready = True
+        self._current_preview_dir: str | None = None  # carpeta A/B en uso, para poder borrar la anterior
 
         # --- LAYOUT BUILD ---
         self._build_header()
@@ -78,6 +79,14 @@ class MXPDenoiserApp(TkDNDWrapper):
         # --- SERVICIOS DE ARRANQUE ---
         self._ensure_ffmpeg()
         self._check_for_updates()
+
+        # Barrer previews de sesiones anteriores (p. ej. si la app se cerró
+        # de golpe a mitad de un lote y no llegó a borrar las suyas).
+        try:
+            from core.audio_pipeline import sweep_stale_previews
+            sweep_stale_previews()
+        except Exception:
+            logger.warning("No se pudieron limpiar las vistas previas antiguas", exc_info=True)
 
     def _ensure_ffmpeg(self):
         """
@@ -456,7 +465,7 @@ class MXPDenoiserApp(TkDNDWrapper):
         )
         q_title.pack(side="left")
 
-        btn_clear = ctk.CTkButton(
+        self.btn_clear = ctk.CTkButton(
             queue_header,
             text="Limpiar todo",
             width=80,
@@ -468,7 +477,7 @@ class MXPDenoiserApp(TkDNDWrapper):
             font=ctk.CTkFont(size=11),
             command=self.clear_queue
         )
-        btn_clear.pack(side="right")
+        self.btn_clear.pack(side="right")
 
         # Scrollable Frame for Queue Cards
         self.queue_scroll = ctk.CTkScrollableFrame(
@@ -545,20 +554,58 @@ class MXPDenoiserApp(TkDNDWrapper):
                     on_play_ab=self.on_play_ab_requested
                 )
                 card.pack(fill="x", padx=10, pady=6)
+                card.set_removable(not self.is_processing)
                 self.queue_cards.append(card)
 
     def remove_queue_card(self, card: QueueItemCard):
+        """
+        Quita una tarjeta de la cola.
+
+        Bloqueada mientras se procesa: `_process_worker` corre en un hilo
+        aparte sobre una foto fija de `queue_cards` tomada al empezar, y sigue
+        trabajando en el archivo aunque su tarjeta desaparezca de la lista.
+        Destruir el widget mientras tanto no cancela nada — el archivo sigue
+        procesándose en segundo plano, solo que su resultado, cuando llegue,
+        no tiene dónde mostrarse (antes: `TclError` silencioso contra un
+        widget destruido, y un archivo terminado bien que nunca se reflejaba
+        en la interfaz).
+        """
+        if self.is_processing:
+            return
         if card in self.queue_cards:
             self.queue_cards.remove(card)
         card.destroy()
 
     def clear_queue(self):
+        """Vacía toda la cola. Igual que `remove_queue_card`, bloqueado durante el proceso."""
+        if self.is_processing:
+            return
         for card in self.queue_cards:
             card.destroy()
         self.queue_cards.clear()
 
+    def _set_queue_editable(self, editable: bool):
+        """Habilita/deshabilita quitar tarjetas mientras el lote se procesa."""
+        self.btn_clear.configure(state="normal" if editable else "disabled")
+        for card in self.queue_cards:
+            card.set_removable(editable)
+
     def on_play_ab_requested(self, orig_file: str, proc_file: str):
+        # Cada archivo procesado deja una carpeta nueva de vista previa
+        # (core/audio_pipeline.py: PREVIEWS_ROOT/<uuid>/) que antes no se
+        # borraba nunca. Se conserva solo la que el reproductor está usando
+        # ahora mismo; la anterior se borra en cuanto esta nueva ya está
+        # cargada, así con un lote de N archivos solo hay una carpeta viva
+        # en %TEMP% en vez de N.
+        new_dir = os.path.dirname(orig_file) if orig_file else None
+
         self.player_widget.load_audio_files(orig_file, proc_file)
+
+        if (self._current_preview_dir and self._current_preview_dir != new_dir
+                and os.path.isdir(self._current_preview_dir)):
+            import shutil
+            shutil.rmtree(self._current_preview_dir, ignore_errors=True)
+        self._current_preview_dir = new_dir
 
     def start_processing_queue(self):
         if self.is_processing:
@@ -581,6 +628,7 @@ class MXPDenoiserApp(TkDNDWrapper):
         self.is_processing = True
         self.btn_process.configure(state="disabled", text="⏳ LIMPIANDO...")
         self.btn_select_files.configure(state="disabled")
+        self._set_queue_editable(False)
 
         intensity = self.intensity_slider.get()
         loudness_key = self.loudness_option.get()
@@ -623,3 +671,4 @@ class MXPDenoiserApp(TkDNDWrapper):
         self.is_processing = False
         self.btn_process.configure(state="normal", text="✨ LIMPIAR AUDIO")
         self.btn_select_files.configure(state="normal")
+        self._set_queue_editable(True)

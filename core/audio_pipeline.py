@@ -15,6 +15,35 @@ from mxp_common.binaries import resolve_tool
 
 logger = logging.getLogger("MXPDenoiser.AudioPipeline")
 
+# Carpeta donde se dejan los pares de WAV para el reproductor A/B. Vive fuera
+# del TemporaryDirectory de cada `process_file` a propósito, porque la
+# reproducción tiene que sobrevivir después de que la función termine — pero
+# eso significa que nadie la borra sola. Se centraliza aquí para que tanto
+# quien la crea (`process_file`) como quien la barre al arrancar
+# (`sweep_stale_previews`) usen exactamente la misma ruta.
+PREVIEWS_ROOT = Path(tempfile.gettempdir()) / "MXPDenoiser_previews"
+
+
+def sweep_stale_previews(keep: Optional[str] = None):
+    """
+    Borra las carpetas de vista previa que hayan quedado de sesiones
+    anteriores (p. ej. si la app se cerró de golpe a mitad de proceso).
+
+    Sin esto, cada archivo procesado deja dos WAV PCM sin comprimir en
+    %TEMP% para siempre — con procesamiento por lotes, esto crecía sin límite
+    sesión tras sesión. `keep` permite conservar la carpeta que la sesión
+    actual sigue usando, para poder llamarse también al vuelo.
+    """
+    if not PREVIEWS_ROOT.is_dir():
+        return
+    for entry in PREVIEWS_ROOT.iterdir():
+        if keep and entry.name == keep:
+            continue
+        try:
+            shutil.rmtree(entry, ignore_errors=True)
+        except Exception:
+            pass  # un archivo bloqueado no debe impedir el resto de la limpieza
+
 
 @dataclass
 class ProcessResult:
@@ -23,9 +52,11 @@ class ProcessResult:
     preview_processed_wav: str
 
 VIDEO_EXTENSIONS = {".mp4", ".mkv", ".mov", ".avi", ".webm", ".flv", ".wmv", ".m4v"}
-AUDIO_EXTENSIONS = {".wav", ".mp3", ".flac", ".m4a", ".aac", ".ogg", ".oga",
-                    ".opus", ".wma", ".aiff", ".aif", ".amr", ".3gp", ".3gpp",
-                    ".mka", ".ac3", ".caf"}
+# No hay AUDIO_EXTENSIONS: desde que el enrutado de entrada pasó a decidirse
+# por CONTENIDO (ver prepare_source_audio/_is_readable_audio más abajo), una
+# lista de extensiones de audio no tiene ningún papel que jugar aquí. Había
+# una declarada y nunca usada — la extensión solo importa para VIDEO_EXTENSIONS,
+# que decide si hay que remuxar la salida contra el contenedor original.
 
 class ProcessingPipeline:
     """
@@ -377,7 +408,7 @@ class ProcessingPipeline:
             # preview player. The original input might be a video container or a
             # codec pygame can't open (e.g. .MOV, .wma) -- always transcode both
             # sides to plain WAV so playback never depends on the source format.
-            preview_dir = Path(tempfile.gettempdir()) / "MXPDenoiser_previews" / uuid.uuid4().hex
+            preview_dir = PREVIEWS_ROOT / uuid.uuid4().hex
             preview_dir.mkdir(parents=True, exist_ok=True)
             preview_original_wav = str(preview_dir / "original.wav")
             preview_processed_wav = str(preview_dir / "processed.wav")

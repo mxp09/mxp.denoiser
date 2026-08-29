@@ -143,6 +143,15 @@ class QueueItemCard(ctk.CTkFrame):
         self.remove_btn.pack(side="right")
 
     def set_progress(self, fraction: float, status_msg: str):
+        # Red de seguridad: el hilo de procesamiento llama a estos métodos vía
+        # `after()` con una referencia a esta tarjeta tomada al empezar el
+        # lote. Si mientras tanto la ventana se cerró (o, en el caso normal,
+        # la tarjeta ya está protegida contra quitarse a mitad de proceso —
+        # ver `is_processing` en main_window.py), tocar un widget destruido
+        # lanza `TclError` y el resultado real del archivo se pierde en
+        # silencio. Comprobar `winfo_exists()` antes de tocar nada evita eso.
+        if not self.winfo_exists():
+            return
         self.progress_bar.set(fraction)
         self.status_label.configure(text=status_msg)
         if fraction >= 1.0:
@@ -151,6 +160,8 @@ class QueueItemCard(ctk.CTkFrame):
             self.status_label.configure(text_color="#B026FF")  # Purple active
 
     def set_completed(self, output_path: str, preview_original_wav: str = None, preview_processed_wav: str = None):
+        if not self.winfo_exists():
+            return
         self.output_path = output_path
         self.preview_original_wav = preview_original_wav
         self.preview_processed_wav = preview_processed_wav
@@ -160,10 +171,23 @@ class QueueItemCard(ctk.CTkFrame):
         self.folder_btn.configure(state="normal")
 
     def set_failed(self, error_msg: str):
+        if not self.winfo_exists():
+            return
         self.status_label.configure(text="❌ Error", text_color="#FF453A")
         self.progress_bar.configure(progress_color="#FF453A")
         self.error_detail_label.configure(text=error_msg)
         self.error_detail_label.pack(fill="x", padx=14, pady=(0, 10))
+
+    def set_removable(self, removable: bool):
+        """
+        Habilita/deshabilita el botón ✕.
+
+        Se deshabilita mientras la app está procesando: quitar una tarjeta a
+        mitad de proceso no cancela el trabajo (sigue corriendo en el hilo de
+        fondo), solo hace que su resultado, cuando llegue, no tenga dónde
+        mostrarse.
+        """
+        self.remove_btn.configure(state="normal" if removable else "disabled")
 
     def _on_ab_click(self):
         if self.preview_original_wav and self.preview_processed_wav and self.on_play_ab:

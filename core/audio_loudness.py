@@ -4,6 +4,9 @@ import re
 import subprocess
 import logging
 from pathlib import Path
+from typing import Optional
+
+from mxp_common.binaries import resolve_tool
 
 logger = logging.getLogger("MXPDenoiser.AudioLoudness")
 
@@ -19,8 +22,13 @@ class LoudnessNormalizer:
     EBU R128 2-pass loudness normalizer using FFmpeg loudnorm filter.
     """
 
-    def __init__(self, ffmpeg_bin: str = "ffmpeg"):
-        self.ffmpeg_bin = ffmpeg_bin
+    def __init__(self, ffmpeg_bin: Optional[str] = None):
+        # En la app real, ProcessingPipeline siempre pasa la ruta ya resuelta
+        # y verificada. El "ffmpeg" a secas se deja aquí solo como trampa para
+        # cualquier instanciación directa (tests, scripts, un futuro refactor)
+        # que se olvide de pasarlo — por eso, si no se pasa nada, se resuelve
+        # de verdad en vez de asumir que "ffmpeg" está en el PATH.
+        self.ffmpeg_bin = ffmpeg_bin or resolve_tool("ffmpeg") or "ffmpeg"
 
     def normalize(
         self,
