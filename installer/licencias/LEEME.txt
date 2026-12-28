@@ -11,15 +11,19 @@ MXP Denoiser utiliza los siguientes componentes sin modificar:
 2. DeepFilterNet3 (MIT / Apache-2.0)
    - https://github.com/Rikorose/DeepFilterNet
 
-3. ONNX Runtime & DirectML (MIT)
+3. ONNX Runtime (MIT)
    - https://github.com/microsoft/onnxruntime
+   DirectML (licencia propia de Microsoft: DirectML-LICENSE.txt)
    - https://github.com/microsoft/DirectML
 
 4. Modelos opcionales descargados por el usuario:
    - Silero VAD v5 (MIT): https://github.com/snakers4/silero-vad
    - GTCRN DNS3 (MIT): https://github.com/Xiaobin-Rong/gtcrn
    - MossFormer2 SE 48K (Apache-2.0): https://github.com/modelscope/ClearerVoice-Studio
-   - Kim Vocal 2 / UVR MDX-Net (MIT): https://github.com/Anjok07/ultimatevocalremovergui
+   - Kim Vocal 2, de Kimberley Jensen, distribuido con Ultimate Vocal Remover:
+     https://github.com/Anjok07/ultimatevocalremovergui
+     La licencia MIT de UVR cubre su código, no los modelos. El autor no publica
+     una licencia conocida para este modelo: consúltalo antes de un uso comercial.
 
 5. Tabler Icons (MIT)
    - https://tabler.io/icons
