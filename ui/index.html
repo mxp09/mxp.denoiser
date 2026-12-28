@@ -1,0 +1,103 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>MXP Denoiser</title>
+  <link rel="stylesheet" href="app.css">
+</head>
+<body>
+<div class="app">
+  <aside class="sidebar">
+    <div class="brand">
+      <img src="logo.png" alt="MXP Denoiser" width="42" height="42">
+      <div class="wide">MXP Denoiser<small>Suite v5 · Audio IA</small></div>
+    </div>
+    <nav class="nav" id="nav" aria-label="Secciones">
+      <button data-page="clean" title="Limpiar voz (Ctrl+1)"><span class="orb"><i class="i" style="--i:url(icons/sparkles.png)"></i></span><span class="wide">Limpiar voz</span></button>
+      <button data-page="studio" title="Estudio vocal (Ctrl+2)"><span class="orb"><i class="i" style="--i:url(icons/microphone.png)"></i></span><span class="wide">Estudio vocal</span></button>
+      <button data-page="separate" title="Separar voz (Ctrl+3)"><span class="orb"><i class="i" style="--i:url(icons/music.png)"></i></span><span class="wide">Separar voz</span></button>
+      <button data-page="tools" title="Herramientas (Ctrl+4)"><span class="orb"><i class="i" style="--i:url(icons/wand.png)"></i></span><span class="wide">Herramientas</span></button>
+      <button data-page="watch" title="Carpeta auto (Ctrl+5)"><span class="orb"><i class="i" style="--i:url(icons/folder.png)"></i></span><span class="wide">Carpeta auto</span></button>
+      <button data-page="history" title="Historial (Ctrl+6)"><span class="orb"><i class="i" style="--i:url(icons/history.png)"></i></span><span class="wide">Historial</span></button>
+    </nav>
+    <div id="update-slot"></div>
+    <div class="side-foot wide">
+      <div class="foot-meta">
+        <span id="version">Versión 2.0.0</span>
+        <span class="hw-badge" id="hw-badge" title="Motor de aceleración">CPU</span>
+      </div>
+      <span>Todo se procesa en tu PC</span>
+      <div class="foot-links">
+        <button class="link" id="btn-check-update"><i class="i sm" style="--i:url(icons/refresh.png)"></i>Buscar actualizaciones</button>
+        <button class="link" id="btn-open-logs"><i class="i sm" style="--i:url(icons/file-text.png)"></i>Logs</button>
+      </div>
+    </div>
+  </aside>
+
+  <main class="page" tabindex="-1">
+    <div id="tools-banner" class="banner" role="alert" hidden></div>
+
+    <section data-page="clean" id="clean-root"></section>
+    <section data-page="studio" id="studio-root" hidden></section>
+    <section data-page="separate" id="separate-root" hidden></section>
+    <section data-page="tools" id="tools-root" hidden></section>
+    <section data-page="watch" id="watch-root" hidden></section>
+    <section data-page="history" id="history-root" hidden></section>
+  </main>
+
+  <aside class="queue" aria-label="Cola">
+    <header><b>Cola</b><button class="link" id="queue-clear" hidden>Quitar terminados</button></header>
+    <div class="total" id="total" hidden>
+      <div class="ring" id="ring"><b></b></div>
+      <div><b id="total-title"></b><span id="total-detail"></span></div>
+    </div>
+    <div class="queue-list" id="queue"></div>
+    <div class="empty" id="queue-empty">
+      <span class="orb"><i class="i" style="--i:url(icons/list.png)"></i></span>
+      <b>Nada en cola</b>
+      Los audios o videos que limpies, separes o conviertas aparecen aquí.
+    </div>
+  </aside>
+</div>
+
+<div class="dropzone" id="dropzone" hidden>
+  <div><i class="i lg" style="--i:url(icons/upload.png)"></i><b>Suelta los archivos</b></div>
+</div>
+<div class="toast" id="toast" role="status" hidden></div>
+
+<dialog id="ask">
+  <p></p>
+  <div class="row">
+    <button class="btn" value="no">Cancelar</button>
+    <button class="btn primary" value="yes">Confirmar</button>
+  </div>
+</dialog>
+
+<dialog id="update-dialog">
+  <h2 id="upd-title">Nueva versión disponible</h2>
+  <small id="upd-meta"></small>
+  <div class="notes" id="upd-notes"></div>
+  <div id="upd-progress" hidden>
+    <div class="row spread"><small id="upd-msg">Descargando…</small><small id="upd-pct">0 %</small></div>
+    <div class="bar"><i id="upd-bar" style="width:0%"></i></div>
+  </div>
+  <div class="row" style="margin-top:14px">
+    <button class="btn" id="upd-later">Más tarde</button>
+    <button class="btn" id="upd-skip">Omitir esta versión</button>
+    <button class="btn danger" id="upd-cancel" hidden>Cancelar</button>
+    <button class="btn primary" id="upd-install"><i class="i sm" style="--i:url(icons/download.png)"></i><span>Actualizar ahora</span></button>
+  </div>
+</dialog>
+
+<script src="app.js"></script>
+<script src="waveform.js"></script>
+<script src="clean.js"></script>
+<script src="studio.js"></script>
+<script src="separate.js"></script>
+<script src="tools.js"></script>
+<script src="watch.js"></script>
+<script src="history.js"></script>
+<script src="start.js"></script>
+</body>
+</html>

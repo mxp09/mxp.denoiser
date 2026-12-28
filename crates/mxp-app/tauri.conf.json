@@ -1,0 +1,38 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "MXP Denoiser",
+  "version": "2.0.0",
+  "identifier": "tech.mxpsuite.denoiser",
+  "build": {
+    "frontendDist": "../../ui"
+  },
+  "app": {
+    "withGlobalTauri": true,
+    "windows": [
+      {
+        "label": "main",
+        "title": "MXP Denoiser",
+        "width": 1280,
+        "height": 740,
+        "minWidth": 980,
+        "minHeight": 600,
+        "center": true,
+        "backgroundColor": "#050504",
+        "theme": "Dark",
+        "additionalBrowserArgs": "--disable-gpu --disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection"
+      }
+    ],
+    "security": {
+      "csp": "default-src 'self'; img-src 'self' data: asset: http://asset.localhost; style-src 'self' 'unsafe-inline'; font-src 'self' data:; connect-src ipc: http://ipc.localhost"
+    }
+  },
+  "bundle": {
+    "active": false,
+    "publisher": "MXP Productions",
+    "copyright": "© 2026 Iván Chong",
+    "shortDescription": "Reducción de ruido con IA, estudio vocal, separación y herramientas de audio.",
+    "icon": [
+      "icons/logo.ico"
+    ]
+  }
+}

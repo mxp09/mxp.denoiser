@@ -1,24 +1,10 @@
-# Entorno Virtual
-.venv/
-venv/
-ENV/
-
-# PyInstaller Build & Dist
-build/
+target/
 dist/
-*.spec.bak
-
-# Python Cache & Logs
-__pycache__/
-*.pyc
-*.pyo
-*.pyd
-.pytest_cache/
-logs/
-scratch/
-
-# IDE & OS Files
-.vscode/
-.idea/
+vendor/
+tests/sandbox/results/
+*.log
+*.part
+*.tmp
+*.bak
 .DS_Store
 Thumbs.db

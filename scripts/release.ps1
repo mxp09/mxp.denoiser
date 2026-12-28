@@ -1,35 +1,24 @@
-<#
+﻿<#
 .SYNOPSIS
-    Compila, empaqueta y publica una version de MXP Denoiser.
+    Compila, verifica, empaqueta y firma MXP Denoiser v2. Publica en GitHub solo con -Publish.
 
 .DESCRIPTION
-    Un solo comando desde el codigo hasta el release publicado. La version
-    sale de mxp_common\version.py y se propaga a todo lo demas, para que no
-    vuelva a haber seis numeros de version contradictorios repartidos entre
-    etiquetas de la interfaz, nombres de zip y manifiestos.
-
     Pasos:
-      1. Lee la version
-      2. PyInstaller  -> dist\MXP Denoiser\
-      3. Inno Setup   -> dist\installer\MXP_Denoiser_Setup_vX.Y.Z.exe
-      4. SHA256SUMS.txt (lo verifica el updater antes de ejecutar nada)
-      5. gh release create
-
-.PARAMETER SkipPublish
-    Compila el instalador pero no publica nada. Util para probar en local.
-
-.PARAMETER Notes
-    Notas del release. Es el texto que vera el usuario en el popup de
-    actualizacion, asi que conviene escribirlo pensando en el.
-
-.EXAMPLE
-    .\scripts\release.ps1 -SkipPublish
-    .\scripts\release.ps1 -Notes "Ahora lee los audios de WhatsApp."
+      1. Lee la versión desde Cargo.toml
+      2. Verifica/descarga herramientas fijadas en scripts\pins.json (fetch-tools.ps1)
+      3. Compila el binario release nativo (cargo build --release --bin MXP_Denoiser)
+      4. Monta dist\app = MXP_Denoiser.exe + bin\ (ffmpeg, ort) + licencias\
+      5. Audita dependencias DLL (check-deps.ps1): cero VC++/terceros faltantes
+      6. Ejecuta autoprueba real (--self-test --full)
+      7. Compila instalador Inno Setup -> dist\installer\MXP_Denoiser_Setup_vX.Y.Z.exe
+      8. Genera SHA256SUMS.txt y lo firma con Ed25519 (SHA256SUMS.txt.sig)
+      9. (-Publish) Publica el release en GitHub
 #>
 [CmdletBinding()]
 param(
-    [switch]$SkipPublish,
-    [string]$Notes = ""
+    [switch]$Publish,
+    [string]$Notes = "",
+    [string]$NotesFile = ""
 )
 
 $ErrorActionPreference = "Stop"
@@ -41,88 +30,104 @@ function Write-Step($message) {
     Write-Host "==> $message" -ForegroundColor Cyan
 }
 
-# ── 1. Version, desde la unica fuente que existe ────────────────────────────
-Write-Step "Leyendo la version"
-$Version = (./.venv/Scripts/python.exe -c "import sys; sys.path.insert(0, '.'); from mxp_common.version import __version__; print(__version__)").Trim()
-if (-not $Version) { throw "No se pudo leer la version de mxp_common\version.py" }
-Write-Host "    Version: $Version"
+# ── 1. Versión desde Cargo.toml ─────────────────────────────────────────────
+Write-Step "Versión"
+$CargoMatch = Select-String -Path (Join-Path $ProjectRoot "Cargo.toml") -Pattern '^\s*version\s*=\s*"([^"]+)"' | Select-Object -First 1
+if (-not $CargoMatch) { throw "No se pudo leer la versión desde Cargo.toml" }
+$Version = $CargoMatch.Matches[0].Groups[1].Value.Trim()
+Write-Host "    $Version"
 
 $Tag = "v$Version"
+$Repo = "mxp09/mxp.denoiser"
 $InstallerName = "MXP_Denoiser_Setup_v$Version.exe"
 $InstallerPath = Join-Path $ProjectRoot "dist\installer\$InstallerName"
 
-# ── 2. Ejecutable ───────────────────────────────────────────────────────────
-Write-Step "Compilando con PyInstaller"
-./.venv/Scripts/python.exe -m PyInstaller --noconfirm --clean scripts/build.spec
-if ($LASTEXITCODE -ne 0) { throw "PyInstaller fallo" }
+# ── 2. Herramientas fijadas y verificadas ───────────────────────────────────
+Write-Step "Herramientas"
+$global:LASTEXITCODE = 0
+& (Join-Path $PSScriptRoot "fetch-tools.ps1")
+if ($LASTEXITCODE -and $LASTEXITCODE -ne 0) { throw "fetch-tools.ps1 falló" }
 
-$ExePath = Join-Path $ProjectRoot "dist\MXP_Denoiser\MXP_Denoiser.exe"
-if (-not (Test-Path $ExePath)) { throw "No se genero el ejecutable en $ExePath" }
+# ── 3. Binario release (CRT estática + Tauri custom-protocol) ───────────────
+Write-Step "Compilando MXP_Denoiser (release)"
+cargo build --release --bin MXP_Denoiser | Out-Host
+if ($LASTEXITCODE -ne 0) { throw "cargo build falló" }
 
-# Comprobacion basica de que el binario arranca: el modo --setup-deps se
-# ejecuta sin abrir ventana y devuelve 0 si las dependencias quedan listas.
-# Mejor detectar aqui un build roto que despues de publicarlo.
-Write-Step "Comprobando que el ejecutable arranca"
-& $ExePath --setup-deps | Out-Null
-if ($LASTEXITCODE -ne 0) {
-    Write-Warning "El ejecutable no dejo las dependencias listas (codigo $LASTEXITCODE). Revisa la conexion."
-} else {
-    Write-Host "    El ejecutable responde correctamente."
+$BuiltExe = Join-Path $ProjectRoot "target\release\MXP_Denoiser.exe"
+if (-not (Test-Path $BuiltExe)) { throw "No se encontró el binario compilado en $BuiltExe" }
+
+# ── 4. Montando dist\app ────────────────────────────────────────────────────
+Write-Step "Montando dist\app"
+$AppDir = Join-Path $ProjectRoot "dist\app"
+Remove-Item -Recurse -Force $AppDir -ErrorAction SilentlyContinue
+New-Item -ItemType Directory -Force "$AppDir\bin", "$AppDir\licencias" | Out-Null
+Copy-Item $BuiltExe "$AppDir\MXP_Denoiser.exe" -Force
+Copy-Item (Join-Path $ProjectRoot "vendor\bin\*") "$AppDir\bin" -Recurse -Force
+Copy-Item (Join-Path $ProjectRoot "installer\licencias\*") "$AppDir\licencias" -Recurse -Force
+
+# ── 5. Auditoría de DLLs ────────────────────────────────────────────────────
+Write-Step "Comprobando dependencias de DLL"
+& (Join-Path $PSScriptRoot "check-deps.ps1") -Paths $AppDir
+if ($LASTEXITCODE -ne 0) { throw "Hay binarios que fallarían en un Windows limpio" }
+
+# ── 6. Autoprueba del exe montado ───────────────────────────────────────────
+Write-Step "Autoprueba (--self-test --full)"
+$prevTools = $env:MXP_TOOLS_DIR
+$env:MXP_TOOLS_DIR = $null
+try {
+    & "$AppDir\MXP_Denoiser.exe" --self-test --full | Out-Host
+    $testExit = $LASTEXITCODE
+} finally {
+    $env:MXP_TOOLS_DIR = $prevTools
 }
+if ($testExit -ne 0) { throw "La autoprueba falló con código $testExit" }
 
-# ── 3. Instalador ───────────────────────────────────────────────────────────
-Write-Step "Compilando el instalador con Inno Setup"
-$Iscc = "$env:ProgramFiles(x86)\Inno Setup 6\ISCC.exe"
-if (-not (Test-Path $Iscc)) { $Iscc = "$env:ProgramFiles\Inno Setup 6\ISCC.exe" }
-# winget instala Inno Setup por usuario en algunas maquinas (visto en la
-# maquina de build), no bajo Program Files.
-if (-not (Test-Path $Iscc)) { $Iscc = "$env:LocalAppData\Programs\Inno Setup 6\ISCC.exe" }
-if (-not (Test-Path $Iscc)) {
-    throw "No se encuentra Inno Setup. Instalalo con: winget install JRSoftware.InnoSetup"
-}
+# ── 7. Instalador Inno Setup ────────────────────────────────────────────────
+Write-Step "Compilando instalador con Inno Setup"
+$Iscc = @(
+    "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe",
+    "$env:ProgramFiles\Inno Setup 6\ISCC.exe",
+    "$env:LocalAppData\Programs\Inno Setup 6\ISCC.exe"
+) | Where-Object { Test-Path $_ } | Select-Object -First 1
+if (-not $Iscc) { throw "No se encuentra Inno Setup 6 (winget install JRSoftware.InnoSetup)" }
 
-& $Iscc "/DAppVersion=$Version" "installer\MXPDenoiser.iss"
-if ($LASTEXITCODE -ne 0) { throw "Inno Setup fallo" }
-if (-not (Test-Path $InstallerPath)) { throw "No se genero el instalador en $InstallerPath" }
+& $Iscc "/DAppVersion=$Version" "installer\MXPDenoiser.iss" | Out-Host
+if ($LASTEXITCODE -ne 0) { throw "Inno Setup falló" }
+if (-not (Test-Path $InstallerPath)) { throw "No se generó el instalador en $InstallerPath" }
 
-$SizeMB = [math]::Round((Get-Item $InstallerPath).Length / 1MB, 1)
-Write-Host "    $InstallerName ($SizeMB MB)"
-
-# ── 4. Checksum ─────────────────────────────────────────────────────────────
-# El updater compara este hash antes de ejecutar el instalador descargado.
-# Sin el, la app estaria ejecutando lo que le llegue por la red sin comprobar.
-Write-Step "Generando SHA256SUMS.txt"
-$Hash = (Get-FileHash -Algorithm SHA256 $InstallerPath).Hash.ToLower()
+# ── 8. SHA-256 + Firma Ed25519 ──────────────────────────────────────────────
+Write-Step "Generando SHA256SUMS.txt y firma Ed25519"
 $SumsPath = Join-Path $ProjectRoot "dist\installer\SHA256SUMS.txt"
-"$Hash  $InstallerName" | Out-File -FilePath $SumsPath -Encoding utf8 -NoNewline
-Write-Host "    $Hash"
+$Hash = (Get-FileHash -Algorithm SHA256 $InstallerPath).Hash.ToLower()
+[System.IO.File]::WriteAllText($SumsPath, "$Hash  $InstallerName", [System.Text.UTF8Encoding]::new($false))
+$SizeMB = [math]::Round((Get-Item $InstallerPath).Length / 1MB, 1)
+Write-Host "    $InstallerName ($SizeMB MB)  $Hash"
 
-# ── 5. Publicacion ──────────────────────────────────────────────────────────
-if ($SkipPublish) {
+Remove-Item -Force "$SumsPath.sig" -ErrorAction SilentlyContinue
+python (Join-Path $PSScriptRoot "sign.py") sign $SumsPath | Out-Host
+if ($LASTEXITCODE -ne 0 -or -not (Test-Path "$SumsPath.sig")) { throw "No se pudo firmar SHA256SUMS.txt" }
+
+# ── 9. Publicación opcional en GitHub ───────────────────────────────────────
+if (-not $Publish) {
     Write-Step "Listo (sin publicar)"
     Write-Host "    Instalador: $InstallerPath"
-    Write-Host ""
-    Write-Host "    Para publicarlo:  .\scripts\release.ps1 -Notes ""...""" -ForegroundColor DarkGray
+    Write-Host "    Checksums : $SumsPath"
+    Write-Host "    Firma     : $SumsPath.sig"
     exit 0
 }
 
-Write-Step "Publicando el release $Tag en GitHub"
-$Repo = (./.venv/Scripts/python.exe -c "import sys; sys.path.insert(0, '.'); from mxp_common.version import GITHUB_REPO; print(GITHUB_REPO)").Trim()
-
+Write-Step "Publicando $Tag en GitHub ($Repo)"
 if (-not (Get-Command gh -ErrorAction SilentlyContinue)) {
-    throw "No se encuentra gh. Instalalo con: winget install GitHub.cli"
+    throw "No se encuentra gh (winget install GitHub.cli)"
 }
-
-if (-not $Notes) {
-    $Notes = "Version $Version de MXP Denoiser."
+$noteArgs = if ($NotesFile) {
+    @("--notes-file", $NotesFile)
+} elseif ($Notes) {
+    @("--notes", $Notes)
+} else {
+    @("--notes", "MXP Denoiser $Version")
 }
-
-gh release create $Tag $InstallerPath $SumsPath --repo $Repo --title "MXP Denoiser $Version" --notes $Notes
-if ($LASTEXITCODE -ne 0) { throw "gh release create fallo" }
-
+gh release create $Tag $InstallerPath $SumsPath "$SumsPath.sig" --repo $Repo --title "MXP Denoiser $Version" @noteArgs | Out-Host
+if ($LASTEXITCODE -ne 0) { throw "gh release create falló" }
 Write-Step "Publicado"
 Write-Host "    https://github.com/$Repo/releases/tag/$Tag"
-Write-Host ""
-Write-Host "    Los usuarios con una version anterior veran el aviso de" -ForegroundColor DarkGray
-Write-Host "    actualizacion la proxima vez que abran la app (se comprueba" -ForegroundColor DarkGray
-Write-Host "    como maximo una vez cada 6 horas)." -ForegroundColor DarkGray

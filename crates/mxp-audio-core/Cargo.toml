@@ -1,0 +1,24 @@
+[package]
+name = "mxp-audio-core"
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+
+[dependencies]
+mxp-common = { path = "../mxp-common" }
+anyhow = "1"
+thiserror = "2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tracing = "0.1"
+ndarray = "0.17"
+deep-filter-rt = "0.2.0"
+ebur128 = "0.1.11"
+symphonia = { version = "0.6.1", features = ["all"] }
+rubato = "5.1.0"
+hound = "3.5"
+cpal = "0.18.2"
+ort = { version = "2.0.0-rc.15", default-features = false, features = ["std", "ndarray", "load-dynamic", "directml", "tracing"] }
+notify = "9.0.0"
+rustfft = "6"
+uuid = { version = "1", features = ["v4"] }

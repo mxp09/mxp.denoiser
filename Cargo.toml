@@ -1,0 +1,19 @@
+[workspace]
+resolver = "2"
+members = [
+  "crates/mxp-common",
+  "crates/mxp-audio-core",
+  "crates/mxp-app",
+]
+
+[workspace.package]
+version = "2.0.0"
+edition = "2024"
+authors = ["Iván Chong <mxp09>"]
+license = "MIT"
+
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1
+strip = true

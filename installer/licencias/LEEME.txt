@@ -1,0 +1,25 @@
+MXP Denoiser v2.0.0 — Licencias de terceros
+============================================
+
+MXP Denoiser utiliza los siguientes componentes sin modificar:
+
+1. FFmpeg (GPL v3.0)
+   - Código fuente: https://github.com/FFmpeg/FFmpeg
+   - Compilación Win64: https://github.com/BtbN/FFmpeg-Builds
+   - Licencia completa: GPL-3.0.txt
+
+2. DeepFilterNet3 (MIT / Apache-2.0)
+   - https://github.com/Rikorose/DeepFilterNet
+
+3. ONNX Runtime & DirectML (MIT)
+   - https://github.com/microsoft/onnxruntime
+   - https://github.com/microsoft/DirectML
+
+4. Modelos opcionales descargados por el usuario:
+   - Silero VAD v5 (MIT): https://github.com/snakers4/silero-vad
+   - GTCRN DNS3 (MIT): https://github.com/Xiaobin-Rong/gtcrn
+   - MossFormer2 SE 48K (Apache-2.0): https://github.com/modelscope/ClearerVoice-Studio
+   - Kim Vocal 2 / UVR MDX-Net (MIT): https://github.com/Anjok07/ultimatevocalremovergui
+
+5. Tabler Icons (MIT)
+   - https://tabler.io/icons
